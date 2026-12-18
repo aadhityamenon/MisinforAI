@@ -28,30 +28,40 @@ BOW_URL = os.getenv("BOW_URL", "https://drive.google.com/uc?export=download&id=1
 RF_URL = os.getenv("RF_URL", "https://drive.google.com/uc?export=download&id=1-0ZeAZJBdzbOCkVSxZQcVbneKNfE5mPO")
 
 # --- Ensure NLTK data ---
-for pkg in ["punkt", "stopwords", "wordnet", "omw-1.4", "vader_lexicon"]:
+# nltk.data.find needs the resource path; NLTK 3.9 tokenizers use punkt_tab.
+for path, pkg in [
+    ("tokenizers/punkt_tab", "punkt_tab"),
+    ("corpora/stopwords", "stopwords"),
+    ("corpora/wordnet", "wordnet"),
+    ("corpora/omw-1.4", "omw-1.4"),
+    ("sentiment/vader_lexicon.zip", "vader_lexicon"),
+]:
     try:
-        nltk.data.find(pkg)
+        nltk.data.find(path)
     except LookupError:
-        nltk.download(pkg)
+        nltk.download(pkg, quiet=True)
 
 stop_words = set(stopwords.words("english"))
 lemmatizer = WordNetLemmatizer()
 sia = SentimentIntensityAnalyzer()
 
-# Lazy pipelines (heavy)
+# Lazy pipelines (heavy). Models are pinned (these are the transformers defaults)
+# so a library upgrade cannot silently change scores.
+ZERO_SHOT_MODEL = os.getenv("ZERO_SHOT_MODEL", "facebook/bart-large-mnli")
+NER_MODEL = os.getenv("NER_MODEL", "dbmdz/bert-large-cased-finetuned-conll03-english")
 _zero_shot = None
 _ner = None
 
 def zero_shot_model():
     global _zero_shot
     if _zero_shot is None:
-        _zero_shot = pipeline("zero-shot-classification")
+        _zero_shot = pipeline("zero-shot-classification", model=ZERO_SHOT_MODEL)
     return _zero_shot
 
 def ner_model():
     global _ner
     if _ner is None:
-        _ner = pipeline("ner", grouped_entities=True)
+        _ner = pipeline("ner", model=NER_MODEL, aggregation_strategy="simple")
     return _ner
 
 # --- Model loading ---
@@ -106,7 +116,7 @@ class ScoreResponse(BaseModel):
     notes: str | None = None
 
 
-def fetch_article_from_url(url: str) -> (str, str | None):
+def fetch_article_from_url(url: str) -> tuple[str, str | None]:
     resp = requests.get(url, timeout=30)
     if resp.status_code != 200:
         raise HTTPException(status_code=502, detail="Failed to fetch article URL")
@@ -184,10 +194,24 @@ def measure_factual_accuracy(text: str) -> float:
     return 0.5
 
 
+NER_CHUNK_WORDS = 250  # comfortably under the model's 512-token limit
+PEOPLE_FOR_FULL_SCORE = 3
+NER_MAX_WORDS = 2000  # bounds the worst case (an article that names nobody)
+
+
 def calculate_author_credibility(text: str) -> float:
-    ner = ner_model()(text)
-    people = sum(1 for e in ner if e.get("entity_group") == "PER")
-    return min(people / 3.0, 1.0)
+    # The model only sees 512 tokens at a time, so read the article in chunks.
+    # The score caps at PEOPLE_FOR_FULL_SCORE, so stop as soon as that many are
+    # found: same result as scanning everything, without running a large model
+    # over a 10,000-word article.
+    words = text.split()[:NER_MAX_WORDS]
+    people = 0
+    for start in range(0, len(words), NER_CHUNK_WORDS):
+        chunk = " ".join(words[start : start + NER_CHUNK_WORDS])
+        people += sum(1 for e in ner_model()(chunk) if e.get("entity_group") == "PER")
+        if people >= PEOPLE_FOR_FULL_SCORE:
+            break
+    return min(people / PEOPLE_FOR_FULL_SCORE, 1.0)
 
 
 def measure_language_formality(text: str) -> float:

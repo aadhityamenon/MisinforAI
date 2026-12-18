@@ -1,7 +1,7 @@
 import type { RequestHandler } from "express";
 import { ScoreRequest, ScoreResponse, ScoreCategory } from "@shared/api";
+const FETCH_TIMEOUT_MS = 15_000;
 
-const fetchAny: any = (globalThis as any).fetch;
 
 function stripHtml(html: string) {
   return html
@@ -78,25 +78,30 @@ export const handleScore: RequestHandler = async (req, res) => {
     }
 
     const PY_API = process.env.PYTHON_API_URL; // e.g. https://your-python-service/score
+    let pythonError: string | undefined;
 
     if (PY_API) {
-      const pyRes = await fetchAny(PY_API, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: body.url }),
-      }).catch((err: any) => ({ ok: false, status: 502, text: () => Promise.resolve(String(err)) }));
-
-      if ((pyRes as any).ok) {
-        const data: ScoreResponse = await (pyRes as any).json();
-        return res.json(data);
-      } else {
-        const txt = await (pyRes as any).text();
-        console.error("Python API error:", txt);
-        // Continue with heuristic fallback below
+      try {
+        const pyRes = await fetch(PY_API, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: body.url }),
+          // The Python service runs large models, so allow it longer than a page fetch.
+          signal: AbortSignal.timeout(120_000),
+        });
+        if (pyRes.ok) {
+          const data: ScoreResponse = await pyRes.json();
+          return res.json(data);
+        }
+        pythonError = `status ${pyRes.status}: ${await pyRes.text()}`;
+      } catch (err) {
+        pythonError = String(err);
       }
+      console.error("Python API error, using heuristic fallback:", pythonError);
     }
 
-    const pageRes = await fetchAny(body.url, {
+    const pageRes = await fetch(body.url, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -104,10 +109,10 @@ export const handleScore: RequestHandler = async (req, res) => {
         "cache-control": "no-cache",
       },
     }).catch(() => null);
-    if (!pageRes || !(pageRes as any).ok) {
+    if (!pageRes || !pageRes.ok) {
       return res.status(502).json({ error: "Failed to fetch article URL" });
     }
-    const html = await (pageRes as any).text();
+    const html = await pageRes.text();
     const text = stripHtml(html);
     const titleMatch = html.match(/<title>(.*?)<\/title>/i);
     const title = titleMatch ? titleMatch[1] : undefined;
@@ -119,11 +124,14 @@ export const handleScore: RequestHandler = async (req, res) => {
       title,
       categories,
       total,
-      modelVersion: PY_API ? "python-external" : "heuristic-fallback",
+      // This branch always uses the heuristic, whether or not PY_API is set.
+      modelVersion: "heuristic-fallback",
       rfProb,
       classification,
       classificationLabel,
-      notes: PY_API ? undefined : "No PYTHON_API_URL configured; used server heuristic.",
+      notes: PY_API
+        ? "Python ML service unavailable; used server heuristic."
+        : "No PYTHON_API_URL configured; used server heuristic.",
     };
 
     res.json(response);
