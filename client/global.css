@@ -1,5 +1,5 @@
 /** @import must precede all other statements */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..800;1,9..144,400..600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap");
 
 @tailwind base;
 @tailwind components;
@@ -10,38 +10,40 @@
    * Tailwind CSS theme
    * tailwind.config.ts expects the following color variables to be expressed as HSL values.
    * A different format will require also updating the theme in tailwind.config.ts.
+   *
+   * Look: a newsroom fact-check desk. Warm newsprint, near-black ink,
+   * a single editorial red for emphasis.
   */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222 47% 11%;
+    --background: 40 38% 95%; /* newsprint #f7f4ee */
+    --foreground: 30 12% 9%; /* ink */
 
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card: 40 45% 98%;
+    --card-foreground: 30 12% 9%;
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover: 40 45% 98%;
+    --popover-foreground: 30 12% 9%;
 
-    /* Brand: violet primary, teal accent */
-    --primary: 262 83% 55%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 30 12% 9%;
+    --primary-foreground: 40 38% 96%;
 
-    --secondary: 220 14% 96%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 38 22% 89%;
+    --secondary-foreground: 30 12% 9%;
 
-    --muted: 220 14% 96%;
-    --muted-foreground: 215 16% 47%;
+    --muted: 38 22% 89%;
+    --muted-foreground: 30 7% 36%;
 
-    --accent: 192 95% 43%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 3 62% 40%; /* editorial red #a3261f */
+    --accent-foreground: 40 38% 96%;
 
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 3 62% 40%;
+    --destructive-foreground: 40 38% 96%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 262 83% 55%;
+    --border: 35 16% 78%;
+    --input: 35 16% 70%;
+    --ring: 3 62% 40%;
 
-    --radius: 0.75rem;
+    --radius: 0.25rem;
 
     --sidebar-background: 0 0% 98%;
 
@@ -105,6 +107,19 @@
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background font-sans text-foreground antialiased;
+    /* Faint paper grain so the page doesn't read as a flat screen. */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.2 0 0 0 0 0.15 0 0 0 0 0.1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  ::selection {
+    background: hsl(var(--accent) / 0.18);
+  }
+}
+
+@layer components {
+  /* Small typewriter-style label used for kickers and metadata. */
+  .kicker {
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground;
   }
 }

@@ -1,14 +1,25 @@
 import { Link } from "react-router-dom";
 
+const today = new Date().toLocaleDateString("en-US", {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+});
+
 export default function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 w-full border-b bg-background/70 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container flex h-20 items-center justify-between">
-        <Link to="/" className="flex items-center gap-3 font-extrabold text-2xl md:text-3xl">
-          <span className="inline-block h-8 w-8 rounded-md bg-gradient-to-br from-primary to-accent" />
-          <span>MisinforAI</span>
+    <header className="container pt-6">
+      <div className="flex items-center justify-between gap-4 pb-3">
+        <span className="kicker hidden sm:inline">{today}</span>
+        <span className="kicker">Credibility desk</span>
+      </div>
+      <div className="border-y-2 border-foreground py-4 text-center">
+        <Link to="/" className="inline-block font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+          Misinfor<span className="italic text-accent">AI</span>
         </Link>
       </div>
+      <div className="mt-[3px] border-t border-foreground" />
     </header>
   );
 }
