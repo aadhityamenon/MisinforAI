@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import { ScoreRequest, ScoreResponse, ScoreCategory } from "@shared/api";
-const FETCH_TIMEOUT_MS = 15_000;
+import { FetchError, UnsafeUrlError, safeFetchHtml } from "../lib/safe-fetch";
 
 
 function stripHtml(html: string) {
@@ -100,19 +100,14 @@ export const handleScore: RequestHandler = async (req, res) => {
       console.error("Python API error, using heuristic fallback:", pythonError);
     }
 
-    const pageRes = await fetch(body.url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: {
-        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "accept-language": "en-US,en;q=0.9",
-        "cache-control": "no-cache",
-      },
-    }).catch(() => null);
-    if (!pageRes || !pageRes.ok) {
-      return res.status(502).json({ error: "Failed to fetch article URL" });
+    let html: string;
+    try {
+      ({ html } = await safeFetchHtml(body.url));
+    } catch (e) {
+      if (e instanceof UnsafeUrlError) return res.status(400).json({ error: e.message });
+      if (e instanceof FetchError) return res.status(502).json({ error: `Failed to fetch article URL: ${e.message}` });
+      throw e;
     }
-    const html = await pageRes.text();
     const text = stripHtml(html);
     const titleMatch = html.match(/<title>(.*?)<\/title>/i);
     const title = titleMatch ? titleMatch[1] : undefined;

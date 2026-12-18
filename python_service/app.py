@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import tempfile
@@ -9,6 +10,8 @@ import requests
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from bs4 import BeautifulSoup
+
+from safe_fetch import FetchError, UnsafeURLError, fetch_html
 
 # NLP/ML
 import nltk
@@ -26,6 +29,11 @@ import textstat
 # --- Config (env or defaults) ---
 BOW_URL = os.getenv("BOW_URL", "https://drive.google.com/uc?export=download&id=1PdXhuiyPwSg6gwzpyruUC77HFP09lyZ6")
 RF_URL = os.getenv("RF_URL", "https://drive.google.com/uc?export=download&id=1-0ZeAZJBdzbOCkVSxZQcVbneKNfE5mPO")
+# The models are pickles, and loading a pickle can run arbitrary code, so a file is
+# only loaded if its SHA-256 matches. After retraining, update these (or the env vars):
+#   python -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" model.pkl
+BOW_SHA256 = os.getenv("BOW_SHA256", "daa51f9e2275e6e98ac1bd928cd510ff74cfeae054c2a7ad217bc06f67db31f0")
+RF_SHA256 = os.getenv("RF_SHA256", "649d3a0747450d4f6b304650af2a9ebdb81e2d6b0fed6715b2ea14bb3867d6a3")
 
 # --- Ensure NLTK data ---
 # nltk.data.find needs the resource path; NLTK 3.9 tokenizers use punkt_tab.
@@ -68,23 +76,55 @@ def ner_model():
 _cache_dir = os.getenv("MODEL_CACHE", tempfile.gettempdir())
 
 
-def _download(url: str, out_path: str):
-    if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
-        return
-    with requests.get(url, stream=True, timeout=60) as r:
-        if r.status_code != 200:
-            raise RuntimeError(f"Failed to download {url}: {r.status_code}")
-        with open(out_path, "wb") as f:
-            for chunk in r.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
+def _sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _ensure_model(url: str, out_path: str, expected_sha256: str):
+    """Download url to out_path unless a verified copy is already cached.
+
+    Downloads go to a temporary file that is only moved into place once its
+    checksum matches, so a partial or tampered download is never cached or loaded.
+    """
+    expected = expected_sha256.lower()
+    if os.path.exists(out_path):
+        if _sha256(out_path) == expected:
+            return
+        os.remove(out_path)  # stale, partial or tampered copy
+
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(out_path), suffix=".part")
+    try:
+        h = hashlib.sha256()
+        with os.fdopen(fd, "wb") as f, requests.get(url, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            if "text/html" in r.headers.get("Content-Type", ""):
+                raise RuntimeError(
+                    f"Got an HTML page instead of a model file from {url} "
+                    "(Google Drive may be showing a warning page)"
+                )
+            for chunk in r.iter_content(chunk_size=1 << 20):
+                f.write(chunk)
+                h.update(chunk)
+        if h.hexdigest() != expected:
+            raise RuntimeError(
+                f"Checksum mismatch for {url}: got {h.hexdigest()}, expected {expected}. "
+                "Refusing to load it."
+            )
+        os.replace(tmp_path, out_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
 BOW_PATH = os.path.join(_cache_dir, "bow_vectorizer.pkl")
 RF_PATH = os.path.join(_cache_dir, "random_forest_model.pkl")
 
-_download(BOW_URL, BOW_PATH)
-_download(RF_URL, RF_PATH)
+_ensure_model(BOW_URL, BOW_PATH, BOW_SHA256)
+_ensure_model(RF_URL, RF_PATH, RF_SHA256)
 
 # Load models
 bow: CountVectorizer = joblib.load(BOW_PATH)
@@ -117,11 +157,13 @@ class ScoreResponse(BaseModel):
 
 
 def fetch_article_from_url(url: str) -> tuple[str, str | None]:
-    resp = requests.get(url, timeout=30)
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail="Failed to fetch article URL")
-    html = resp.text
-    soup = BeautifulSoup(html, "html.parser")
+    try:
+        html, _final_url = fetch_html(url)
+    except UnsafeURLError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FetchError as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch article URL: {e}")
+    soup = BeautifulSoup(html, "html.parser")  # bytes: lets bs4 detect the encoding
     article_text = " ".join([p.get_text(" ", strip=True) for p in soup.find_all("p")])
     title_tag = soup.find("title")
     return article_text, title_tag.get_text(strip=True) if title_tag else None
