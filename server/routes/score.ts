@@ -12,7 +12,7 @@ function stripHtml(html: string) {
     .trim();
 }
 
-function computeHeuristicScores(text: string): { categories: ScoreCategory[]; total: number; rfProb: number; classification: boolean; classificationLabel: "True" | "False" } {
+export function computeHeuristicScores(text: string): { categories: ScoreCategory[]; total: number; rfProb: number; classification: boolean; classificationLabel: "True" | "False" } {
   const lower = text.toLowerCase();
   const words = lower.split(/\s+/);
   const lengthScore = Math.max(0, Math.min(100, Math.log10(text.length + 1) * 20));
