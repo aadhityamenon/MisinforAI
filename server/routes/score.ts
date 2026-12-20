@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
-import { ScoreRequest, ScoreResponse, ScoreCategory } from "@shared/api";
-import { FetchError, UnsafeUrlError, safeFetchHtml } from "../lib/safe-fetch";
+import type { ScoreRequest, ScoreResponse, ScoreCategory } from "../../shared/api.js";
+import { FetchError, UnsafeUrlError, safeFetchHtml } from "../lib/safe-fetch.js";
 
 
 function stripHtml(html: string) {

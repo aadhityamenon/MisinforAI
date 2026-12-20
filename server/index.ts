@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { handleScore } from "./routes/score";
+import { handleScore } from "./routes/score.js";
 
 export function createServer() {
   const app = express();
