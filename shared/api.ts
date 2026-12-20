@@ -2,10 +2,6 @@
  * Shared code between client and server
  */
 
-export interface DemoResponse {
-  message: string;
-}
-
 // Rubric scoring types
 export interface ScoreCategory {
   id: string; // e.g. "relevance"

@@ -1,7 +1,6 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { handleDemo } from "./routes/demo";
 import { handleScore } from "./routes/score";
 
 export function createServer() {
@@ -12,13 +11,9 @@ export function createServer() {
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // Example API routes
-  app.get("/api/ping", (_req, res) => {
-    const ping = process.env.PING_MESSAGE ?? "ping";
-    res.json({ message: ping });
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok", pythonService: Boolean(process.env.PYTHON_API_URL) });
   });
-
-  app.get("/api/demo", handleDemo);
   app.post("/api/score", handleScore);
 
   return app;

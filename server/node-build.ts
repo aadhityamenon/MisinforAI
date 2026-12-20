@@ -16,7 +16,7 @@ app.use(express.static(distPath));
 // Express 5 (path-to-regexp v8) rejects a bare "*"; wildcards must be named.
 app.get("/{*splat}", (req, res) => {
   // Don't serve index.html for API routes
-  if (req.path.startsWith("/api/") || req.path.startsWith("/health")) {
+  if (req.path.startsWith("/api/")) {
     return res.status(404).json({ error: "API endpoint not found" });
   }
 
@@ -24,18 +24,16 @@ app.get("/{*splat}", (req, res) => {
 });
 
 app.listen(port, () => {
-  console.log(`🚀 Fusion Starter server running on port ${port}`);
-  console.log(`📱 Frontend: http://localhost:${port}`);
-  console.log(`🔧 API: http://localhost:${port}/api`);
+  console.log(`MisinforAI server running on port ${port}`);
 });
 
 // Graceful shutdown
 process.on("SIGTERM", () => {
-  console.log("🛑 Received SIGTERM, shutting down gracefully");
+  console.log("Received SIGTERM, shutting down");
   process.exit(0);
 });
 
 process.on("SIGINT", () => {
-  console.log("🛑 Received SIGINT, shutting down gracefully");
+  console.log("Received SIGINT, shutting down");
   process.exit(0);
 });
